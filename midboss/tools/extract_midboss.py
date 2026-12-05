@@ -30,8 +30,9 @@ def move_tree(src_dir, dst_dir):
             shutil.move(s, d)
 
 def cleanup_incompatibilities(gamedata_dir):
-    """Removes x86 binaries and old Mono/FNA assemblies so PortMaster's modern ARM64 runtime is used"""
-    for f in ["MidBoss.bin.x86", "MidBoss.bin.x86_64", "MidBoss", "mscorlib.dll", "FNA.dll", "FNA.dll.config", "monoconfig", "monomachineconfig"]:
+    """Removes x86 binaries and old Mono system assemblies so PortMaster's ARM64 Mono runtime is used,
+    while preserving the bundled FNA.dll/FNA.dll.config that MidBoss.exe and Indigo.Framework.dll bind against."""
+    for f in ["MidBoss.bin.x86", "MidBoss.bin.x86_64", "MidBoss", "mscorlib.dll", "monoconfig", "monomachineconfig"]:
         fp = os.path.join(gamedata_dir, f)
         if os.path.exists(fp):
             try:

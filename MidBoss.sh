@@ -34,7 +34,7 @@ for dir in \
     break
   fi
 done
-[ -z "$GAMEDIR" ] && GAMEDIR="/$directory/ports/midboss"
+[ -z "$GAMEDIR" ] && GAMEDIR="$directory/ports/midboss"
 
 cd "$GAMEDIR"
 mkdir -p "$GAMEDIR/gamedata"
@@ -84,7 +84,7 @@ fi
 
 if [ -f "$monofile" ]; then
   $ESUDO mkdir -p "$monodir"
-  $ESUDO umount "$monofile" 2>/dev/null || true
+  $ESUDO umount "$monodir" 2>/dev/null || true
   $ESUDO mount "$monofile" "$monodir"
 else
   pm_message "Mono runtime missing! Please update PortMaster runtimes."
@@ -92,8 +92,8 @@ else
   exit 1
 fi
 
-# Check if game needs setup / patching
-if [ ! -f "$GAMEDIR/gamedata/MidBoss.exe" ]; then
+# Check if game needs setup / patching (also re-extract if FNA.dll was stripped by an older package)
+if [ ! -f "$GAMEDIR/gamedata/MidBoss.exe" ] || [ ! -f "$GAMEDIR/gamedata/FNA.dll" ]; then
   if [ -f "$controlfolder/utils/patcher.txt" ]; then
     export PATCHER_FILE="$GAMEDIR/tools/patchscript"
     export PATCHER_GAME="MidBoss"
@@ -105,8 +105,8 @@ if [ ! -f "$GAMEDIR/gamedata/MidBoss.exe" ]; then
   fi
 fi
 
-if [ ! -f "$GAMEDIR/gamedata/MidBoss.exe" ]; then
-  echo "Error: MidBoss.exe not found in $GAMEDIR/gamedata!"
+if [ ! -f "$GAMEDIR/gamedata/MidBoss.exe" ] || [ ! -f "$GAMEDIR/gamedata/FNA.dll" ]; then
+  echo "Error: MidBoss.exe or FNA.dll not found in $GAMEDIR/gamedata!"
   pm_message "MidBoss files missing! Place MidBoss-Linux-142-bin in ports/midboss/gamedata/"
   sleep 5
   exit 1
@@ -118,23 +118,30 @@ bind_directories ~/.local/share/MidBoss "$GAMEDIR/savedata"
 
 cd "$GAMEDIR/gamedata"
 
-# Remove bundled old Mono/System assemblies and old FNA in favor of PortMaster modern FNA and runtime
-rm -f mscorlib.dll System*.dll Mono*.dll FNA.dll FNA.dll.config monoconfig monomachineconfig 2>/dev/null || true
+# Remove bundled old Mono BCL assemblies and x86/x64 native libs in favor of PortMaster Mono runtime
+# Keep FNA.dll and FNA.dll.config because MidBoss.exe / Indigo.Framework.dll bind to SDL2.SDL_image inside it
+rm -f mscorlib.dll System*.dll Mono*.dll monoconfig monomachineconfig 2>/dev/null || true
 rm -rf lib lib64 lib32 2>/dev/null || true
 
-# Environment variables for FNA & Mono
+# Disable adaptive vsync (EXT_swap_control_tear crashes Mali-G31 libSDL2 with SIGSEGV)
+touch "$GAMEDIR/gamedata/amd_disable_vsync.txt" 2>/dev/null || true
+
+# Environment variables for original FNA & ARM64 Mono
 export MONO_IOMAP=all
 export FNA_SDL2_FORCE_BASE_PATH=0
-export MONO_PATH="$GAMEDIR/dlls:$GAMEDIR/gamedata"
-export LD_LIBRARY_PATH="$GAMEDIR/libs:$monodir/lib:$LD_LIBRARY_PATH"
+export MONO_PATH="$GAMEDIR/gamedata:$monodir/lib/mono/4.5"
+export LD_LIBRARY_PATH="$GAMEDIR/libs:$monodir/lib:$monodir/lib64:$LD_LIBRARY_PATH"
 export PATH="$monodir/bin:$PATH"
+export FNA_OPENGL_DISABLE_LATESWAPTEAR=1
+export FNA_OPENGL_FORCE_ES3=1
+export FNA_OPENGL_BACKBUFFER_SCALE_NEAREST=1
 export FNA3D_FORCE_DRIVER=OpenGL
 export FNA3D_OPENGL_FORCE_ES3=1
 export FNA3D_OPENGL_FORCE_VBO_DISCARD=1
 
-# Display loading splash
+# Display loading splash synchronously so SDL2 releases KMSDRM before Mono launches
 if [ -f "$GAMEDIR/tools/splash" ] && [ -f "$GAMEDIR/splash.png" ]; then
-  $ESUDO "$GAMEDIR/tools/splash" "$GAMEDIR/splash.png" 4000 &
+  $ESUDO "$GAMEDIR/tools/splash" "$GAMEDIR/splash.png" 1500
 fi
 
 # Launch gptokeyb
@@ -142,4 +149,4 @@ $GPTOKEYB "mono" -c "$GAMEDIR/midboss.gptk" &
 GPTOKEYB_PID=$!
 pm_platform_helper "$monodir/bin/mono" >/dev/null
 
-$TASKSET mono --ffast-math -O=all MidBoss.exe -novsync 2>&1 | tee "$GAMEDIR/log.txt" /dev/tty0
+$TASKSET mono --ffast-math -O=all MidBoss.exe -novsync 2>&1 | tee -a "$GAMEDIR/log.txt" /dev/tty0
